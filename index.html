@@ -1,0 +1,240 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PISHOO CRAFT</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#17202a;color:white;font-family:Tahoma,Arial;overflow:hidden}
+header{height:48px;background:#17202a;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:21px}
+#game{display:block;width:100vw;height:calc(100vh - 48px);background:#83c9f0}
+#hotbar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;direction:ltr}
+.slot{width:42px;height:45px;border:2px solid #aaa;background:#333c;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;cursor:pointer}
+.slot.active{border:3px solid yellow;background:#555}
+#controls{position:fixed;bottom:75px;left:15px;display:grid;grid-template-columns:48px 48px 48px;gap:5px}
+button{border:0;border-radius:8px;background:#263746dd;color:white;font-size:17px;padding:12px;cursor:pointer;touch-action:none}
+#controls button{height:45px}
+#jump{position:fixed;right:20px;bottom:100px;background:#168b45;font-weight:bold}
+#actions{position:fixed;right:15px;top:60px;display:flex;flex-direction:column;gap:8px}
+#info{position:fixed;top:60px;left:12px;background:#17202acc;padding:8px;border-radius:7px;font-size:12px}
+#look{position:fixed;right:20px;bottom:35px;display:flex;gap:6px}
+</style>
+</head>
+<body>
+<header>PISHOO CRAFT</header>
+<canvas id="game"></canvas>
+
+<div id="info">حالت کریتیو | بلوک نامحدود</div>
+
+<div id="actions">
+<button id="break">کندن</button>
+<button id="build">گذاشتن بلوک</button>
+</div>
+
+<div id="controls">
+<div></div><button data-move="forward">▲</button><div></div>
+<button data-move="left">◀</button><button data-move="back">▼</button><button data-move="right">▶</button>
+</div>
+
+<button id="jump">پرش ⬆</button>
+
+<div id="look">
+<button id="turnLeft">↶</button>
+<button id="turnRight">↷</button>
+</div>
+
+<div id="hotbar"></div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+function resize(){
+ canvas.width=innerWidth*devicePixelRatio;
+ canvas.height=(innerHeight-48)*devicePixelRatio;
+ ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+addEventListener("resize",resize);
+resize();
+
+const names=["چمن","چوب","برگ","سنگ","شن","خاک","آجر","طلا","برف"];
+const colors=["#54a83c","#98602f","#2c8e36","#888888","#e5cf8c","#805333","#a94d35","#e9c52b","#eeeeee"];
+let selected=0;
+
+const hotbar=document.getElementById("hotbar");
+names.forEach((name,i)=>{
+ const s=document.createElement("div");
+ s.className="slot"+(i===0?" active":"");
+ s.textContent=(i+1)+" "+name;
+ s.onclick=()=>select(i);
+ hotbar.appendChild(s);
+});
+function select(i){
+ selected=i;
+ document.querySelectorAll(".slot").forEach((s,j)=>s.classList.toggle("active",j===i));
+}
+addEventListener("keydown",e=>{
+ if(e.key>="1"&&e.key<="9")select(Number(e.key)-1);
+});
+
+let blocks=new Map();
+const key=(x,y,z)=>`${x},${y},${z}`;
+function put(x,y,z,type){blocks.set(key(x,y,z),type)}
+function remove(x,y,z){blocks.delete(key(x,y,z))}
+function has(x,y,z){return blocks.has(key(x,y,z))}
+
+for(let x=-12;x<=12;x++){
+ for(let z=-12;z<=12;z++)put(x,0,z,0);
+}
+for(let i=0;i<5;i++){
+ put(3,1+i,2,1);
+ for(let x=2;x<=4;x++)for(let z=1;z<=3;z++)put(x,5,z,2);
+}
+
+let player={x:0,y:1.7,z:5,yaw:0,vy:0,onGround:true};
+let keys={};
+let moving={};
+let jumpHeld=false;
+
+function jump(){
+ if(player.onGround){
+  player.vy=0.19;
+  player.onGround=false;
+ }
+}
+document.getElementById("jump").addEventListener("pointerdown",e=>{e.preventDefault();jump()});
+addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(e.code==="Space"){e.preventDefault();jump()}
+});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+document.querySelectorAll("[data-move]").forEach(b=>{
+ const m=b.dataset.move;
+ b.addEventListener("pointerdown",e=>{e.preventDefault();moving[m]=true});
+ b.addEventListener("pointerup",()=>moving[m]=false);
+ b.addEventListener("pointerleave",()=>moving[m]=false);
+ b.addEventListener("pointercancel",()=>moving[m]=false);
+});
+document.getElementById("turnLeft").onclick=()=>player.yaw-=0.18;
+document.getElementById("turnRight").onclick=()=>player.yaw+=0.18;
+
+function target(){
+ const fx=Math.sin(player.yaw),fz=-Math.cos(player.yaw);
+ return {
+  x:Math.floor(player.x+fx*2.5+0.5),
+  y:Math.floor(player.y-0.5+0.5),
+  z:Math.floor(player.z+fz*2.5+0.5)
+ };
+}
+document.getElementById("build").onclick=()=>{
+ const t=target();
+ if(!has(t.x,t.y,t.z))put(t.x,t.y,t.z,selected);
+};
+document.getElementById("break").onclick=()=>{
+ const t=target();
+ remove(t.x,t.y,t.z);
+};
+
+function project(x,y,z){
+ const dx=x-player.x,dz=z-player.z;
+ const right=Math.cos(player.yaw)*dx+Math.sin(player.yaw)*dz;
+ const depth=Math.sin(player.yaw)*dx-Math.cos(player.yaw)*dz;
+ if(depth<0.15)return null;
+ const f=Math.min(innerWidth,innerHeight)*0.85;
+ const cx=innerWidth/2,cy=(innerHeight-48)/2;
+ return {x:cx+right*f/depth,y:cy-(y-player.y)*f/depth,depth};
+}
+
+const faces=[
+ [0,1,2,3], [4,5,6,7], [0,1,5,4],
+ [2,3,7,6], [1,2,6,5], [0,3,7,4]
+];
+const vertices=[
+ [0,0,0],[1,0,0],[1,1,0],[0,1,0],
+ [0,0,1],[1,0,1],[1,1,1],[0,1,1]
+];
+
+function drawBlock(x,y,z,type){
+ const pts=vertices.map(v=>project(x+v[0],y+v[1],z+v[2]));
+ if(pts.some(p=>!p))return;
+ let list=[];
+ faces.forEach((face,i)=>{
+  const center=face.reduce((a,j)=>a+pts[j].depth,0)/4;
+  list.push({face,i,center});
+ });
+ list.sort((a,b)=>b.center-a.center);
+ list.forEach(f=>{
+  const face=f.face;
+  ctx.beginPath();
+  ctx.moveTo(pts[face[0]].x,pts[face[0]].y);
+  face.slice(1).forEach(j=>ctx.lineTo(pts[j].x,pts[j].y));
+  ctx.closePath();
+  const shade=[0.8,1,0.65,0.7,0.85,0.55][f.i];
+  ctx.fillStyle=shadeColor(colors[type],shade);
+  ctx.fill();
+  ctx.strokeStyle="#263b24";
+  ctx.lineWidth=0.6;
+  ctx.stroke();
+ });
+}
+function shadeColor(hex,factor){
+ const n=parseInt(hex.slice(1),16);
+ const r=Math.min(255,Math.round((n>>16)*factor));
+ const g=Math.min(255,Math.round(((n>>8)&255)*factor));
+ const b=Math.min(255,Math.round((n&255)*factor));
+ return `rgb(${r},${g},${b})`;
+}
+
+function update(){
+ let forward=keys.w||keys.arrowup||moving.forward;
+ let back=keys.s||keys.arrowdown||moving.back;
+ let left=keys.a||keys.arrowleft||moving.left;
+ let right=keys.d||keys.arrowright||moving.right;
+ const speed=0.075;
+ const fx=Math.sin(player.yaw),fz=-Math.cos(player.yaw);
+ if(forward){player.x+=fx*speed;player.z+=fz*speed}
+ if(back){player.x-=fx*speed;player.z-=fz*speed}
+ if(left){player.x-=Math.cos(player.yaw)*speed;player.z-=Math.sin(player.yaw)*speed}
+ if(right){player.x+=Math.cos(player.yaw)*speed;player.z+=Math.sin(player.yaw)*speed}
+
+ player.y+=player.vy;
+ player.vy-=0.009;
+ if(player.y<=1.7){player.y=1.7;player.vy=0;player.onGround=true}
+}
+
+function render(){
+ update();
+ ctx.clearRect(0,0,innerWidth,innerHeight);
+ ctx.fillStyle="#83c9f0";
+ ctx.fillRect(0,0,innerWidth,innerHeight);
+ let visible=[];
+ blocks.forEach((type,k)=>{
+  const [x,y,z]=k.split(",").map(Number);
+  const d=Math.hypot(x-player.x,z-player.z);
+  if(d<22)visible.push({x,y,z,type,d});
+ });
+ visible.sort((a,b)=>b.d-a.d);
+ visible.forEach(b=>drawBlock(b.x,b.y,b.z,b.type));
+
+ ctx.strokeStyle="white";
+ ctx.lineWidth=2;
+ ctx.beginPath();
+ ctx.moveTo(innerWidth/2-8,(innerHeight-48)/2);
+ ctx.lineTo(innerWidth/2+8,(innerHeight-48)/2);
+ ctx.moveTo(innerWidth/2,(innerHeight-48)/2-8);
+ ctx.lineTo(innerWidth/2,(innerHeight-48)/2+8);
+ ctx.stroke();
+
+ requestAnimationFrame(render);
+}
+render();
+</script>
+
+<footer style="position:fixed;bottom:2px;right:8px;font-size:10px;color:#ffffffaa">
+سازنده: Honam Hormazdi | هونام هرمزدی
+</footer>
+</body>
+</html>
